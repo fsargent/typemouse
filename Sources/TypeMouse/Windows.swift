@@ -20,6 +20,8 @@ final class WindowProvider {
     static let shared = WindowProvider()
 
     private var mru: [CGWindowID] = []
+    private var lastUsed: [CGWindowID: Date] = [:]
+    private var focusedWindow: CGWindowID?
     private var observers: [pid_t: AXObserver] = [:]
 
     func startTracking() {
@@ -43,17 +45,44 @@ final class WindowProvider {
             }
         }
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular { observe(app) }
+        if let front = NSWorkspace.shared.frontmostApplication {
+            noteFocusedWindow(of: front.processIdentifier)
+        }
     }
 
     func noteFocusedWindow(of pid: pid_t) {
         let appEl = AXUIElementCreateApplication(pid)
-        if let id = appEl.element(kAXFocusedWindowAttribute)?.windowID { touch(id) }
+        let id = appEl.element(kAXFocusedWindowAttribute)?.windowID
+        if let id {
+            touch(id)
+        } else {
+            finishFocus(at: Date())
+        }
     }
 
     func touch(_ id: CGWindowID) {
+        if focusedWindow != id {
+            let now = Date()
+            finishFocus(at: now)
+            focusedWindow = id
+            lastUsed[id] = now
+        }
         mru.removeAll { $0 == id }
         mru.insert(id, at: 0)
-        if mru.count > 500 { mru.removeLast(mru.count - 500) }
+        if mru.count > 500 {
+            for oldID in mru.dropFirst(500) { lastUsed.removeValue(forKey: oldID) }
+            mru.removeLast(mru.count - 500)
+        }
+    }
+
+    func lastUsedAt(_ id: CGWindowID, now: Date) -> Date? {
+        id == focusedWindow ? now : lastUsed[id]
+    }
+
+    private func finishFocus(at time: Date) {
+        guard let id = focusedWindow else { return }
+        lastUsed[id] = time
+        focusedWindow = nil
     }
 
     /// Windows on the current Space, plus minimized windows and windows of hidden apps.
@@ -121,8 +150,12 @@ final class WindowProvider {
         let cb: AXObserverCallback = { _, element, _, refcon in
             guard let refcon else { return }
             let me = Unmanaged<WindowProvider>.fromOpaque(refcon).takeUnretainedValue()
-            if let id = element.windowID {
-                MainActor.assumeIsolated { me.touch(id) }
+            var pid: pid_t = 0
+            guard AXUIElementGetPid(element, &pid) == .success else { return }
+            let changedPID = pid
+            MainActor.assumeIsolated {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == changedPID else { return }
+                me.noteFocusedWindow(of: changedPID)
             }
         }
         guard AXObserverCreate(pid, cb, &obs) == .success, let obs else { return }

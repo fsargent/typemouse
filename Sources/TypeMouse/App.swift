@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import TypeMouseCore
 
 @MainActor
@@ -22,6 +23,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var flagTimer: Timer?
     private var loginMenuItem: NSMenuItem?
+    private lazy var quickStart = QuickStartController(
+        openAccessibility: { [weak self] in self?.openAXSettings() },
+        setCapsLock: { [weak self] on in
+            guard let self else { return false }
+            if self.config.capsLockToHyper == on { return true }
+            var next = self.config
+            next.capsLockToHyper = on
+            guard ConfigStore.save(next) else { return false }
+            self.applyConfig(next)
+            return true
+        },
+        startClickMode: { [weak self] in
+            guard let self, !self.hints.isActive else { return }
+            self.toggleHints(search: false)
+        },
+        stopClickMode: { [weak self] in self?.hints.exit("quick start advanced") })
     private var modeMenuItems: [(NSMenuItem, String, Config.Mode, KeyPath<Config.Hotkeys, [String]>)] = []
     private lazy var settings = SettingsWindowController(
         config: config,
@@ -48,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capture.onKeyUp = { [weak self] in self?.grid.keyUp($0) }
         capture.onFlagsChanged = { [weak self] in self?.grid.flagsChanged($0) }
         capture.onInterrupted = { [weak self] in self?.grid.releaseKeys() }
+        windows.extraWindow = { [weak self] in self?.quickStart.listPracticeWindow }
+        windows.selectExtraWindow = { [weak self] info in self?.quickStart.selectPracticeWindow(info) ?? false }
         picker.onPicked = { [weak self] info in
             guard let self, self.config.clickAfterPicker else { return }
             self.startClickModeWhenFocused(info)
@@ -92,12 +111,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         watchConfig()
         installSignalHandlers()
-        LoginItem.enableOnFirstLaunch()
+        if LoginItem.setUpOnFirstLaunch() { openQuickStart() }
     }
 
     /// Opening the app again (Finder, Spotlight, Raycast) shows the settings window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settings.show()
+        if quickStart.isVisible {
+            openQuickStart()
+        } else {
+            settings.show()
+        }
         return false
     }
 
@@ -143,8 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Log.info(
                         "hotkey \(name) (\(string)) in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")"
                     )
-                    action()
-                    if self?.capture.active == true { self?.capture.passNextKeyUp(Int64(spec.keyCode)) }
+                    self?.capture.handleHotkey(Int64(spec.keyCode), action: action)
                 }
                 if registered { modeShortcuts.append((spec, action)) }
             }
@@ -294,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Quick Start…", action: #selector(openQuickStart), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open config", action: #selector(openConfig), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open log", action: #selector(openLog), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Accessibility settings…", action: #selector(openAXSettings), keyEquivalent: "")
@@ -337,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() { settings.show() }
+
+    @objc private func openQuickStart() { quickStart.show(config: config) }
 
     @objc private func openConfig() { NSWorkspace.shared.open(ConfigStore.url) }
     @objc private func openLog() { NSWorkspace.shared.open(Log.url) }

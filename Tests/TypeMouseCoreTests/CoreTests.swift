@@ -225,9 +225,11 @@ final class HotkeyAndConfigTests: XCTestCase {
         XCTAssertEqual(try Config.decode(c.encoded()).hotkeys, c.hotkeys)
     }
 
-    func testChainModeByDefaultIsOff() throws {
-        XCTAssertFalse(Config().chainModeByDefault)
-        XCTAssertTrue(try Config.decode(Data(#"{"chainModeByDefault": true}"#.utf8)).chainModeByDefault)
+    func testNewConfigEnablesChainModeAndPreservesExistingPreferences() throws {
+        XCTAssertTrue(Config().chainModeByDefault)
+        XCTAssertTrue(try Config.decode(Config().encoded()).chainModeByDefault)
+        XCTAssertFalse(try Config.decode(Data(#"{"chainModeByDefault": false}"#.utf8)).chainModeByDefault)
+        XCTAssertFalse(try Config.decode(Data("{}".utf8)).chainModeByDefault)
     }
 
     func testChainDelay() throws {
@@ -371,6 +373,20 @@ final class PickerLabelsTests: XCTestCase {
         XCTAssertEqual(a[30], "cj")
     }
 
+    func testWindowListAssignsSuffixesInDisplayOrderForEachApp() {
+        let items =
+            [item(90, "Chrome"), item(80, "Ghostty"), item(50, "Chrome"), item(70, "Ghostty")]
+            + [20, 60, 10, 40].map { item($0, "Chrome") }
+        let labels = PickerLabels.assign(items, windowKeys: keys, useInputOrder: true)
+        XCTAssertEqual(
+            items.compactMap { labels[$0.windowID] },
+            ["cf", "gf", "cj", "gj", "cd", "ck", "cs", "cl"])
+
+        let reordered = PickerLabels.assign(items, windowKeys: Array(keys.reversed()), useInputOrder: true)
+        XCTAssertEqual(reordered[90], "ch")
+        XCTAssertEqual(reordered[80], "gh")
+    }
+
     func testPinsOverrideTheFirstLetter() {
         let r = PickerLabels.assign(
             [item(1, "Google Chrome"), item(2, "Ghostty")],
@@ -432,7 +448,8 @@ final class LabelPriorityTests: XCTestCase {
 
     func testPageElementsByType() {
         XCTAssertEqual(tier("AXButton"), .button)
-        XCTAssertEqual(tier("AXCheckBox"), .button)
+        XCTAssertEqual(tier("AXCheckBox"), .choice)
+        XCTAssertEqual(tier("AXRadioButton"), .choice)
         XCTAssertEqual(tier("AXTextField"), .field)
         XCTAssertEqual(tier("AXLink"), .link)
         XCTAssertEqual(tier("AXGroup"), .other)
@@ -445,6 +462,33 @@ final class LabelPriorityTests: XCTestCase {
         // A Chrome toolbar button is outside the web area while the page has content.
         XCTAssertEqual(tier("AXButton", web: false, appWeb: true), .appUI)
         XCTAssertLessThan(tier("AXGroup"), tier("AXButton", web: false, appWeb: true))
+    }
+
+    func testTextInputRoles() {
+        for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"] {
+            XCTAssertTrue(LabelPriority.isTextInput(role: role))
+            XCTAssertEqual(tier(role), .field)
+        }
+        for role in ["AXStaticText", "AXCheckBox", "AXButton"] {
+            XCTAssertFalse(LabelPriority.isTextInput(role: role))
+        }
+    }
+
+    func testChoicesAndPrimaryActionsGetTheFirstSingleKeysOnABusyPage() {
+        let controls = [("AXButton", "Help"), ("AXButton", " Next "), ("AXCheckBox", "Choice")]
+        let tiers = controls.map { role, text in
+            LabelPriority.tier(role: role, text: text, inWebArea: true, appHasWebContent: true, inMenuBar: false)
+        }
+        XCTAssertEqual(tiers, [.button, .primaryAction, .choice])
+
+        let keys = Array("fjdkslaghrueiwotyvmcxbn")
+        let labels = Hints.clickLabels(count: 102, alphabet: keys, prioritize: true)
+        XCTAssertEqual(Array(labels.prefix(3)), ["f", "j", "d"])
+        XCTAssertEqual(labels.count, 102)
+        XCTAssertEqual(Set(labels).count, 102)
+        let singles = Set(labels.filter { $0.count == 1 })
+        XCTAssertFalse(labels.contains { $0.count > 1 && singles.contains(String($0.prefix(1))) })
+        XCTAssertEqual(Hints.clickLabels(count: 102, alphabet: keys, prioritize: false).first, "s")
     }
 
     func testNativeAppsUseRoleTiers() {

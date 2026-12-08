@@ -16,6 +16,22 @@ public enum Geometry {
         cocoaRect(fromAX: r, primaryHeight: primaryHeight)
     }
 
+    /// Centers a caption and its badge together inside the visible preview.
+    public static func captionedBadge(
+        badge: CGSize, caption: CGSize, in bounds: CGRect
+    ) -> (badge: CGRect, caption: CGRect)? {
+        let gap: CGFloat = 6
+        let height = badge.height + gap + caption.height
+        guard max(badge.width, caption.width) <= bounds.width, height <= bounds.height else { return nil }
+        let badgeFrame = CGRect(
+            x: bounds.midX - badge.width / 2, y: bounds.midY - height / 2,
+            width: badge.width, height: badge.height)
+        let captionFrame = CGRect(
+            x: bounds.midX - caption.width / 2, y: badgeFrame.maxY + gap,
+            width: caption.width, height: caption.height)
+        return (badgeFrame, captionFrame)
+    }
+
     /// True when two rects are the same within `tolerance` points on every edge.
     public static func nearlyEqual(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 2) -> Bool {
         abs(a.minX - b.minX) <= tolerance && abs(a.minY - b.minY) <= tolerance

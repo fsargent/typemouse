@@ -15,7 +15,23 @@ struct Target: @unchecked Sendable {
     var inMenuBar = false
 
     var isTextInput: Bool {
-        ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
+        LabelPriority.isTextInput(role: role)
+    }
+
+    var kind: ClickTargetKind {
+        isTextInput ? .field : .other
+    }
+}
+
+enum ClickTargetKind: String, CaseIterable {
+    case field = "Text fields"
+    case other = "Other targets"
+
+    @MainActor var tint: NSColor {
+        switch self {
+        case .field: return NSColor(srgbRed: 0.54, green: 0.91, blue: 0.72, alpha: 1)
+        case .other: return Overlay.hintYellow
+        }
     }
 }
 
@@ -73,7 +89,7 @@ final class ElementProvider: @unchecked Sendable {
     private var found: [Target] = []
     private var visited = 0
 
-    /// Order labels by element type (buttons, fields, links, other, app UI). Off: reading order only.
+    /// Give short labels to choices and common actions first.
     private var prioritize = true
     private var scanInParallel = true
 
@@ -316,7 +332,7 @@ final class ElementProvider: @unchecked Sendable {
         func tier(_ t: Target) -> LabelPriority.Tier {
             if !prioritize { return t.inMenuBar ? .menuBar : .other }
             return LabelPriority.tier(
-                role: t.role, inWebArea: t.inWebArea, appHasWebContent: hasWeb, inMenuBar: t.inMenuBar)
+                role: t.role, text: t.text, inWebArea: t.inWebArea, appHasWebContent: hasWeb, inMenuBar: t.inMenuBar)
         }
         let targets = kept.sorted {
             let a = tier($0)

@@ -16,6 +16,8 @@ brew install --cask typemouse
 ```
 
 Open TypeMouse and grant Accessibility permission when macOS asks.
+On the first launch, Quick Start lets you choose whether Caps Lock acts as Hyper.
+It then guides you through a click, a Mission Control window switch, and a Window List search.
 Run `brew upgrade --cask typemouse` to update it.
 
 ### Download the ZIP
@@ -57,7 +59,7 @@ My experience with custom and ergonomic keyboards shaped the layout. The default
 |---|---|---|
 | `hyper+j` | Click | Shows a label on each clickable element. Type the label to click it. |
 | `hyper+k` | Mission Control picker | Opens Mission Control and labels its window previews. |
-| `hyper+l` | Window | Shows a list of windows with stable labels. Type a label to focus the window. |
+| `hyper+l` | Window | Shows a list of windows. Type a label to focus the window. |
 | `hyper+h` | Grid | Refines a mouse target through smaller grids. Press `Enter` to scroll there. |
 | `hyper+u` | Scroll | Labels scrollable areas in the focused window. Type a label to scroll there. |
 | Hyper + layout key | Window management | Moves and resizes the focused window. |
@@ -79,16 +81,21 @@ Search has no hotkey by default. Press `/` or `Tab` in click mode to search, or 
 | Command (⌘) + label | Command-click (for example, open a link in a new tab) |
 | Option (⌥) + label | Double-click |
 | Control (⌃) + Option (⌥) + label | Move the mouse only (hover) |
-| `Space` | Turn chain mode on or off. In chain mode, every click is a chain click. To start in chain mode, set `chainModeByDefault`. |
 | Up arrow / Down arrow in chain mode | Make the chain click delay 50 ms longer or shorter |
+| `Space` or `Enter` | Reload the letters and stay in click mode |
 | `/` or `Tab` | Switch to search |
 | `Backspace` | Delete the last typed key |
 | `Esc` or the hotkey again | Exit |
 
 To use a modifier, hold it down while you type the label.
 For a two-key label, you only need to hold it for the second key.
+New installs start in chain mode. Select a text field to close the labels and start typing.
+Change **Start in chain mode** in Settings to control how Click Mode starts.
 
-Labels go by element type. Buttons get the shortest labels, then text fields, then links, then other elements.
+Green labels mark text fields. All other click targets use yellow labels.
+
+Checkboxes and radio buttons get the easiest labels first. Common actions like Next and Submit follow.
+Other buttons, text fields, links, and other elements follow in that order.
 A browser's own tabs, toolbar, and bookmarks come after the page, and the menu bar comes last.
 Within each type, labels follow reading order.
 To use reading order only, set `"prioritizeLabels": false` or turn it off in Settings.
@@ -137,15 +144,19 @@ Press Escape or the hotkey again to close Mission Control and its labels.
 
 ### Window mode keys
 
-Window mode uses the same labels as the window picker. The list shows on every monitor.
+Window mode uses the same app prefixes as the window picker. The list shows on every monitor.
+For each app, the top window gets the first available suffix from the configured hint keys.
+The remaining windows get suffixes in list order. Filtering keeps the labels for the current sort order.
+By default, the list shows the most recently used windows first. Each window shows its last-used age when known.
 
 | Key | Action |
 |---|---|
 | label | Focus that window (or launch a pinned app) |
-| `Enter` | Focus the highlighted row. The previous window is highlighted first, so `hyper+l`, `Enter` toggles between two windows. |
+| `Enter` | Focus the highlighted row. In Last used order, `hyper+l` then `Enter` switches to the previous window. |
 | Hotkey again, `Tab`, Down arrow, or Control (⌃) + `N` | Next row |
 | Up arrow, Shift (⇧) + `Tab`, or Control (⌃) + `P` | Previous row |
 | `/` or any key that is not a label | Fuzzy filter by app name and window title |
+| Command (⌘) + `S` | Switch between Last used and Alphabetical order. Alphabetical order groups windows by the first letter of the app name. |
 | Command (⌘) + `W` | Close the highlighted window |
 | Command (⌘) + `M` | Minimize the highlighted window |
 | Command (⌘) + `H` | Hide the highlighted window's app |
@@ -280,7 +291,7 @@ TypeMouse writes the defaults on first launch. Every key is optional.
   "restoreMousePosition": true,
   "clickAfterPicker": true,
   "chainDelayMs": 250,
-  "chainModeByDefault": false,
+  "chainModeByDefault": true,
   "capsLockToHyper": false,
   "prioritizeLabels": true,
   "labelFontSize": 12,

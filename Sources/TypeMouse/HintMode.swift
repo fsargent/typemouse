@@ -19,7 +19,7 @@ final class HintMode {
     private var matches: [Int] = []
     private var highlight = 0
     private var textResolved = false
-    /// Space turns this on: every click chains until Space again or the mode closes.
+    /// When enabled, each click keeps the mode open and starts a new scan.
     private var chainMode = false
 
     private let overlay = Overlay()
@@ -36,7 +36,7 @@ final class HintMode {
         if !config.isModeEnabled(phase == .search ? .search : .click) { exit("mode disabled") }
     }
 
-    /// - Parameter keepChain: true for the rescan after a chain click, so chain mode stays on.
+    /// - Parameter keepChain: preserve the current chain mode setting during a rescan.
     func start(search: Bool, keepChain: Bool = false) {
         guard config.isModeEnabled(search ? .search : .click) else { return }
         if !keepChain { chainMode = config.chainModeByDefault }
@@ -60,6 +60,7 @@ final class HintMode {
         let enhanced = config.enhancedUserInterfaceApps.contains(app.bundleIdentifier ?? "")
         let desktop = AX.desktopBounds()
         if enhanced && app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            overlay.hide()
             isLoading = true
             let fallbackDeadline = DispatchTime.now() + 0.85
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -114,8 +115,8 @@ final class HintMode {
             }
             return
         }
-        labels = Hints.spread(
-            Hints.generate(count: targets.count, alphabet: config.hintAlphabet), alphabet: config.hintAlphabet)
+        labels = Hints.clickLabels(
+            count: targets.count, alphabet: config.hintAlphabet, prioritize: config.prioritizeLabels)
         overlay.fontSize = CGFloat(config.labelFontSize)
         if phase == .search { enterSearch() } else { render() }
     }
@@ -144,6 +145,10 @@ final class HintMode {
             exit("escape")
             return
         }
+        if phase == .labels, key.special == .enter || key.special == .space {
+            if !key.isRepeat { start(search: false, keepChain: true) }
+            return
+        }
         guard !targets.isEmpty else { return }
         interactedWithLabels = true
         switch phase {
@@ -162,16 +167,8 @@ final class HintMode {
                 render()
             }
             return
-        case .enter:
-            let hits = labels.indices.filter { labels[$0].hasPrefix(typed) }
-            if hits.count == 1 { fire(hits[0], ClickKind(key), chain: ClickKind.isChain(key) || chainMode) }
-            return
         case .tab:
             enterSearch()
-            return
-        case .space:
-            chainMode.toggle()
-            render()
             return
         case .up where chainMode:
             changeChainDelay(by: 50)
@@ -209,11 +206,16 @@ final class HintMode {
     }
 
     private func render() {
-        let specs = labels.indices.compactMap { i -> LabelSpec? in
+        // Draw the earliest hints last so they stay visible where targets overlap.
+        let specs = labels.indices.reversed().compactMap { i -> LabelSpec? in
             guard labels[i].hasPrefix(typed) else { return nil }
-            return LabelSpec(text: labels[i], typedCount: typed.count, rect: targets[i].frame, style: .normal)
+            let target = targets[i]
+            return LabelSpec(
+                text: labels[i], typedCount: typed.count, rect: target.frame, style: .normal, tint: target.kind.tint)
         }
-        overlay.render(specs, banner: chainMode ? "Chain mode · \(config.chainDelayMs) ms (↑↓) · Space to stop" : nil)
+        let refreshHint = "Space or ↵ to reload letters"
+        let banner = chainMode ? "Chain mode · \(config.chainDelayMs) ms (↑↓) · \(refreshHint)" : refreshHint
+        overlay.render(specs, banner: banner)
     }
 
     // MARK: - Search
@@ -308,7 +310,7 @@ final class HintMode {
         let strategy = config.clickStrategy[app?.bundleIdentifier ?? ""] ?? .auto
         let restore = config.restoreMousePosition
         let delay = Double(config.chainDelayMs) / 1000
-        if chain {
+        if chain && !target.isTextInput {
             let id = scanID
             // Stay in click mode. Empty targets make key presses wait (Esc still exits) until the new scan.
             overlay.hide()

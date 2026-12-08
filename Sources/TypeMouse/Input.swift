@@ -179,9 +179,13 @@ final class KeyCapture: @unchecked Sendable {
         if let tap { CGEvent.tapEnable(tap: tap, enable: on) }
     }
 
-    /// Carbon must see the release of a hotkey that enabled capture.
-    func passNextKeyUp(_ keyCode: Int64) {
+    /// Let Carbon see the release even if it arrives while the mode starts.
+    func handleHotkey(_ keyCode: Int64, action: () -> Void) {
         lock.withLock { _ = passthroughKeyUps.insert(keyCode) }
+        action()
+        lock.withLock {
+            if !_active { passthroughKeyUps.remove(keyCode) }
+        }
     }
 
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {

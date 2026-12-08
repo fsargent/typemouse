@@ -9,6 +9,7 @@ final class MissionControlPicker {
         let button: AXUIElement
         let windowID: CGWindowID?
         let appID: String
+        let app: NSRunningApplication?
         let name: String
         let title: String
         let frame: CGRect
@@ -28,6 +29,7 @@ final class MissionControlPicker {
     private var opensOverview = false
     private var rendered = false
     private var previousFrames: [UInt32: CGRect] = [:]
+    private var appIcons: [String: CGImage] = [:]
     private(set) var isActive = false
     var onPicked: ((WindowInfo) -> Void)?
 
@@ -71,6 +73,7 @@ final class MissionControlPicker {
         typed = ""
         rendered = false
         previousFrames = [:]
+        appIcons = [:]
         overlay.hide()
         capture.setActive(false)
         if closeOverview && opensOverview && Self.snapshot() != nil { NSWorkspace.shared.open(Self.appURL) }
@@ -159,15 +162,18 @@ final class MissionControlPicker {
     private func render() {
         let hints = zip(thumbnails, labels).compactMap { thumbnail, label -> LabelSpec? in
             guard !label.isEmpty, label.hasPrefix(typed) else { return nil }
-            let point = CGPoint(x: thumbnail.frame.midX, y: thumbnail.frame.midY)
-            let lines =
+            let title =
                 thumbnail.title.isEmpty || thumbnail.title == thumbnail.name
-                ? [thumbnail.name] : [thumbnail.name, thumbnail.title]
+                ? nil : thumbnail.title
+            if appIcons[thumbnail.appID] == nil {
+                appIcons[thumbnail.appID] = thumbnail.app?.icon?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            }
             return LabelSpec(
-                text: label, typedCount: typed.count,
-                rect: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2), style: .normal,
-                fontSize: WindowPicker.fontSize(for: label, in: thumbnail.frame),
-                caption: .init(lines: lines, maxWidth: min(420, thumbnail.frame.width)))
+                text: label, typedCount: typed.count, rect: thumbnail.frame, style: .normal,
+                fontSize: min(32, WindowPicker.fontSize(for: label, in: thumbnail.frame)),
+                caption: .init(
+                    appName: thumbnail.name, windowTitle: title, icon: appIcons[thumbnail.appID],
+                    maxWidth: min(420, thumbnail.frame.width)))
         }
         overlay.render(hints)
     }
@@ -254,13 +260,11 @@ final class MissionControlPicker {
                     let appID = bundle ?? owner?.bundleIdentifier ?? identifier
                     let title = (values[kAXTitleAttribute] as? String ?? "")
                         .split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                    let appName =
-                        NSRunningApplication.runningApplications(withBundleIdentifier: appID).first?.localizedName
-                        ?? owner?.localizedName
-                    let name = appName ?? (title.isEmpty ? "Window" : title)
+                    let app = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first ?? owner
+                    let name = app?.localizedName ?? (title.isEmpty ? "Window" : title)
                     return Thumbnail(
                         button: button, windowID: windowID, appID: appID.isEmpty ? name : appID,
-                        name: name, title: title, frame: frame)
+                        app: app, name: name, title: title, frame: frame)
                 }
             }
         }

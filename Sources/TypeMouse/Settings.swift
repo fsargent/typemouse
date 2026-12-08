@@ -530,6 +530,24 @@ struct SettingsView: View {
                 )
             }
 
+            SettingsSection("Target colors") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], alignment: .leading, spacing: 12) {
+                    ForEach(ClickTargetKind.allCases, id: \.self) { kind in
+                        HStack(spacing: 8) {
+                            Text("A")
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.black)
+                                .frame(width: 22, height: 20)
+                                .background(Color(nsColor: kind.tint), in: .rect(cornerRadius: 4))
+                                .accessibilityHidden(true)
+                            Text(kind.rawValue)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(14)
+            }
+
             SettingsSection("Clicks") {
                 SettingsToggleRow(
                     "Restore pointer position",
@@ -540,7 +558,7 @@ struct SettingsView: View {
                 SettingsToggleRow(
                     "Start in chain mode",
                     subtitle:
-                        "Stay in click mode after every click. Press Space in click mode to toggle, or hold Shift for one chain click.",
+                        "Stay in click mode after each click until you select a text field.",
                     isOn: setting(\.chainModeByDefault)
                 )
                 SettingsCardDivider()

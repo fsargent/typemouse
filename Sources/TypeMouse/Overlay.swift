@@ -6,7 +6,9 @@ import TypeMouseCore
 struct LabelSpec {
     enum Style { case normal, highlighted, outline, region }
     struct Caption {
-        let lines: [String]
+        let appName: String
+        let windowTitle: String?
+        let icon: CGImage?
         let maxWidth: CGFloat
     }
 
@@ -17,6 +19,7 @@ struct LabelSpec {
     /// Overrides the overlay's font size for this label.
     var fontSize: CGFloat? = nil
     var caption: Caption? = nil
+    var tint: NSColor? = nil
 }
 
 /// Click-through, transparent windows (one per screen) that draw labels with Core Animation.
@@ -55,23 +58,12 @@ final class Overlay {
                 root.addSublayer(box)
             }
             if !spec.text.isEmpty {
-                let badge = label(spec, in: local, bounds: root.bounds, scale: screen.backingScaleFactor)
+                let scale = screen.backingScaleFactor
                 if let caption = spec.caption {
-                    let panel = bannerLayer(
-                        caption.lines, maxWidth: min(caption.maxWidth, root.bounds.width),
-                        alignment: .center, scale: screen.backingScaleFactor)
-                    let gap: CGFloat = 6
-                    let spaceAbove = panel.bounds.height + gap
-                    badge.frame.origin.y = max(
-                        root.bounds.minY, min(badge.frame.minY, root.bounds.maxY - badge.bounds.height - spaceAbove))
-                    panel.frame.origin = CGPoint(
-                        x: min(
-                            max(root.bounds.minX, badge.frame.midX - panel.bounds.width / 2),
-                            root.bounds.maxX - panel.bounds.width),
-                        y: badge.frame.maxY + gap)
-                    root.addSublayer(panel)
+                    addCaptionedLabel(spec, caption: caption, preview: local, to: root, scale: scale)
+                } else {
+                    root.addSublayer(label(spec, in: local, bounds: root.bounds, scale: scale))
                 }
-                root.addSublayer(badge)
             }
         }
 
@@ -85,7 +77,7 @@ final class Overlay {
             let root = window.contentView?.layer
         {
             let panel = bannerLayer(
-                [banner], minWidth: 280, maxWidth: root.bounds.width, scale: screen.backingScaleFactor)
+                banner, maxWidth: root.bounds.width, scale: screen.backingScaleFactor)
             panel.frame.origin = CGPoint(x: root.bounds.midX - panel.bounds.width / 2, y: root.bounds.maxY - 140)
             root.addSublayer(panel)
         }
@@ -126,6 +118,40 @@ final class Overlay {
 
     // MARK: - Layers
 
+    private func addCaptionedLabel(
+        _ spec: LabelSpec, caption: LabelSpec.Caption, preview: CGRect, to root: CALayer, scale: CGFloat
+    ) {
+        let visible = preview.intersection(root.bounds)
+        guard !visible.isEmpty else { return }
+        let center = CGRect(x: visible.midX, y: visible.midY, width: 0, height: 0)
+        let badge = label(spec, in: center, bounds: root.bounds, scale: scale)
+        let inset = visible.insetBy(dx: 6, dy: 6)
+        let maxWidth = min(caption.maxWidth, inset.width)
+        if maxWidth >= 44 {
+            let name = panelText(caption.appName, font: .systemFont(ofSize: 16, weight: .semibold))
+            let title = caption.windowTitle.map { panelText($0, font: .systemFont(ofSize: 12, weight: .medium)) }
+            let lines = [name] + (title.map { [$0] } ?? [])
+            let icons = caption.icon.map { [($0, CGFloat(28)), ($0, CGFloat(16))] } ?? []
+            let variants =
+                icons.map { (lines, Optional($0)) } + [(lines, nil)]
+                + (title.map { [([$0], nil)] } ?? [])
+            for (lines, icon) in variants {
+                let panel = textPanel(
+                    lines, maxWidth: maxWidth, padding: CGSize(width: 8, height: 4),
+                    alignment: .center, scale: scale, icon: icon)
+                guard
+                    let layout = Geometry.captionedBadge(
+                        badge: badge.bounds.size, caption: panel.bounds.size, in: inset)
+                else { continue }
+                badge.frame = layout.badge
+                panel.frame = layout.caption
+                root.addSublayer(panel)
+                break
+            }
+        }
+        root.addSublayer(badge)
+    }
+
     private func label(_ spec: LabelSpec, in rect: CGRect, bounds: CGRect, scale: CGFloat) -> CALayer {
         let pointSize = spec.fontSize ?? fontSize
         let font = NSFont.monospacedSystemFont(ofSize: pointSize, weight: .bold)
@@ -155,7 +181,7 @@ final class Overlay {
 
         let box = CALayer()
         box.frame = CGRect(origin: origin, size: size)
-        box.backgroundColor = (highlighted ? NSColor.systemBlue : Self.hintYellow).cgColor
+        box.backgroundColor = (highlighted ? NSColor.systemBlue : spec.tint ?? Self.hintYellow).cgColor
         box.cornerRadius = 3 * k
         box.borderWidth = min(0.5 * k, 3)
         box.borderColor = NSColor.black.withAlphaComponent(0.5).cgColor
@@ -182,25 +208,44 @@ final class Overlay {
         return l
     }
 
-    private func bannerLayer(
-        _ lines: [String], minWidth: CGFloat = 0, maxWidth: CGFloat,
-        alignment: CATextLayerAlignmentMode = .left, scale: CGFloat
+    private func bannerLayer(_ banner: String, maxWidth: CGFloat, scale: CGFloat) -> CALayer {
+        let text = panelText(banner, font: .monospacedSystemFont(ofSize: 15, weight: .medium))
+        return textPanel(
+            [text], minWidth: 280, maxWidth: maxWidth, padding: CGSize(width: 14, height: 8),
+            alignment: .left, scale: scale)
+    }
+
+    private func panelText(_ text: String, font: NSFont) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])
+    }
+
+    private func textPanel(
+        _ lines: [NSAttributedString], minWidth: CGFloat = 0, maxWidth: CGFloat, padding: CGSize,
+        alignment: CATextLayerAlignmentMode, scale: CGFloat, icon: (image: CGImage, size: CGFloat)? = nil
     ) -> CALayer {
-        let font = NSFont.monospacedSystemFont(ofSize: 15, weight: .medium)
-        let strings = lines.map {
-            NSAttributedString(string: $0, attributes: [.font: font, .foregroundColor: NSColor.white])
-        }
-        let lineHeight = ceil(strings.map { $0.size().height }.max() ?? font.pointSize)
-        let textWidth = ceil(strings.map { $0.size().width }.max() ?? 0)
-        let horizontalPadding = min(14, maxWidth / 4)
-        let width = min(maxWidth, max(minWidth, textWidth + horizontalPadding * 2))
-        let height = lineHeight * CGFloat(lines.count) + 16
+        let sizes = lines.map { $0.size() }
+        let textWidth = ceil(sizes.map(\.width).max() ?? 0)
+        let horizontalPadding = min(padding.width, maxWidth / 4)
+        let iconHeight = icon.map { $0.size + 4 } ?? 0
+        let width = min(maxWidth, max(minWidth, max(textWidth, icon?.size ?? 0) + horizontalPadding * 2))
+        let height = sizes.reduce(2 * padding.height + iconHeight) { $0 + ceil($1.height) }
         let box = CALayer()
         box.frame = CGRect(x: 0, y: 0, width: width, height: height)
         box.backgroundColor = NSColor.black.withAlphaComponent(0.8).cgColor
         box.cornerRadius = 8
         let lineWidth = width - horizontalPadding * 2
-        for (index, line) in strings.enumerated() {
+        var top = height - padding.height
+        if let icon {
+            let layer = CALayer()
+            layer.contents = icon.image
+            layer.contentsGravity = .resizeAspect
+            layer.frame = CGRect(x: (width - icon.size) / 2, y: top - icon.size, width: icon.size, height: icon.size)
+            box.addSublayer(layer)
+            top -= iconHeight
+        }
+        for (line, size) in zip(lines, sizes) {
+            let lineHeight = ceil(size.height)
+            top -= lineHeight
             let layer = CATextLayer()
             layer.string = line
             layer.contentsScale = scale
@@ -208,7 +253,7 @@ final class Overlay {
             layer.isWrapped = false
             layer.truncationMode = .end
             layer.frame = CGRect(
-                x: horizontalPadding, y: height - 8 - CGFloat(index + 1) * lineHeight,
+                x: horizontalPadding, y: top,
                 width: lineWidth, height: lineHeight)
             box.addSublayer(layer)
         }

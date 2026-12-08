@@ -19,22 +19,25 @@ public enum PickerLabels {
     ///   - pins: letter -> app id. A pinned app uses its letter instead of its first letter, and owns it:
     ///     other apps skip pinned letters and use the next letter of their name.
     ///   - windowKeys: characters that tell apart several windows of one app (the hint characters).
+    ///   - useInputOrder: assign window keys in item order. By default, use window ID order.
     /// - Returns: window id -> label.
-    public static func assign(_ items: [Item], pins: [Character: String] = [:], windowKeys: [Character]) -> [UInt32:
-        String]
-    {
+    public static func assign(
+        _ items: [Item], pins: [Character: String] = [:], windowKeys: [Character], useInputOrder: Bool = false
+    ) -> [UInt32: String] {
         let pinnedKey = Dictionary(
             pins.map { ($0.value, Character($0.key.lowercased())) }, uniquingKeysWith: { a, _ in a })
         let windowKeys = Hints.unique(windowKeys.map { Character($0.lowercased()) })
 
-        // App id -> its windows, oldest first. Window IDs grow over time, so the order is stable.
+        // Group windows by app and preserve their input order.
         var windows: [String: [UInt32]] = [:]
         var names: [String: String] = [:]
         for item in items {
             windows[item.appID, default: []].append(item.windowID)
             names[item.appID] = item.appName
         }
-        for id in windows.keys { windows[id]!.sort() }
+        if !useInputOrder {
+            for id in windows.keys { windows[id]!.sort() }
+        }
 
         // First key per app, then apps grouped by that key. Pinned letters belong to their app only.
         let reserved = Set(pinnedKey.filter { windows[$0.key] != nil }.values)

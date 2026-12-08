@@ -101,10 +101,11 @@ enum LoginItem {
     }
 
     /// Turns the login item on once. After that, the menu toggle is the user's choice.
-    static func enableOnFirstLaunch() {
+    static func setUpOnFirstLaunch() -> Bool {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: didSetUpKey) else { return }
+        guard !defaults.bool(forKey: didSetUpKey) else { return false }
         defaults.set(true, forKey: didSetUpKey)
         if !isEnabled { set(true) }
+        return true
     }
 }
