@@ -2,6 +2,7 @@ import AppKit
 import TypeMouseCore
 
 /// Command-line diagnostics, so problems in a specific app can be seen and measured.
+@MainActor
 enum Diagnostics {
     static func dump(_ args: [String]) -> Int32 {
         Log.echo = true
@@ -39,12 +40,13 @@ enum Diagnostics {
             print("AXEnhancedUserInterface turned off")
             return 0
         }
-        var result = ElementProvider().collect(app: app, config: config)
+        let desktop = AX.desktopBounds()
+        var result = ElementProvider().collect(app: app, config: config, desktop: desktop)
         // A second scan shows the warm time (Chromium and Electron build their tree on the first request).
-        let warm = ElementProvider().collect(app: app, config: config)
+        let warm = ElementProvider().collect(app: app, config: config, desktop: desktop)
         ElementProvider.resolveText(&result.targets)
-        let labels = Hints.spread(
-            Hints.generate(count: result.targets.count, alphabet: config.hintAlphabet), alphabet: config.hintAlphabet)
+        let labels = Hints.clickLabels(
+            count: result.targets.count, alphabet: config.hintAlphabet, prioritize: config.prioritizeLabels)
         for (t, l) in zip(result.targets, labels) {
             let f = t.frame
             print(
@@ -200,7 +202,7 @@ enum Diagnostics {
         let items = list.enumerated().map { i, w in
             PickerLabels.Item(windowID: w.id ?? (UInt32.max - UInt32(i)), appID: w.appID, appName: w.appName)
         }
-        let labels = PickerLabels.assign(items, pins: config.pins, windowKeys: config.hintAlphabet)
+        let labels = PickerLabels.assign(items, pins: config.pins, windowKeys: config.hintAlphabet, useInputOrder: true)
         for (item, w) in zip(items, list) {
             let label = labels[item.windowID] ?? "-"
             print(
